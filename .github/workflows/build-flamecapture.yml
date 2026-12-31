@@ -87,13 +87,40 @@ jobs:
           from pathlib import Path
           manager = Path("flamecapture-src/FlameCapture/src/main/java/dev/flamelabs/flamecapture/recording/RecordingManager.java")
           s = manager.read_text()
-          old = "        Path gameDirectory = client.gameDirectory.toPath();\\n        CaptureConfig.load(gameDirectory);"
-          new = "        Path gameDirectory = client.gameDirectory.toPath();\\n        Path outputDirectory = gameDirectory.resolve(\\"flamecapture\\");\\n        try {\\n            Files.createDirectories(outputDirectory);\\n            long free = Files.getFileStore(outputDirectory).getUsableSpace();\\n            if (free < 512L * 1024L * 1024L) return \\"Not enough disk space: keep at least 512 MB free before recording.\\";\\n        } catch (IOException exception) {\\n            return \\"Cannot check recording storage: \\" + safeMessage(exception);\\n        }\\n        CaptureConfig.load(gameDirectory);"
+          old = """        Path gameDirectory = client.gameDirectory.toPath();
+                  CaptureConfig.load(gameDirectory);"""
+          new = """        Path gameDirectory = client.gameDirectory.toPath();
+                  Path outputDirectory = gameDirectory.resolve("flamecapture");
+                  try {
+                      Files.createDirectories(outputDirectory);
+                      long free = Files.getFileStore(outputDirectory).getUsableSpace();
+                      if (free < 512L * 1024L * 1024L) return "Not enough disk space: keep at least 512 MB free before recording.";
+                  } catch (IOException exception) {
+                      return "Cannot check recording storage: " + safeMessage(exception);
+                  }
+                  CaptureConfig.load(gameDirectory);"""
           if old not in s:
               raise SystemExit("Start method insertion point did not match.")
           s = s.replace(old, new, 1)
-          s = s.replace("        Path outputDirectory = gameDirectory.resolve(\\"flamecapture\\");\\n        Path output = outputDirectory.resolve(", "        Path output = outputDirectory.resolve(", 1)
-          method = "    public static synchronized String diskStatus() {\\n        try {\\n            Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve(\\"flamecapture\\");\\n            Files.createDirectories(directory);\\n            long free = Files.getFileStore(directory).getUsableSpace();\\n            long total = Files.getFileStore(directory).getTotalSpace();\\n            return \\"Recording folder: \\" + directory.toAbsolutePath() + \\"; free: \\" + formatBytes(free) + \\" of \\" + formatBytes(total);\\n        } catch (IOException exception) {\\n            return \\"Could not read disk space: \\" + safeMessage(exception);\\n        }\\n    }\\n\\n    private static String formatBytes(long bytes) {\\n        if (bytes >= 1024L * 1024L * 1024L) return String.format(java.util.Locale.ROOT, \\"%.2f GB\\", bytes / (1024.0 * 1024.0 * 1024.0));\\n        return String.format(java.util.Locale.ROOT, \\"%.0f MB\\", bytes / (1024.0 * 1024.0));\\n    }\\n\\n"
+          s = s.replace('        Path outputDirectory = gameDirectory.resolve("flamecapture");\n        Path output = outputDirectory.resolve(', '        Path output = outputDirectory.resolve(', 1)
+          method = """    public static synchronized String diskStatus() {
+                  try {
+                      Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve("flamecapture");
+                      Files.createDirectories(directory);
+                      long free = Files.getFileStore(directory).getUsableSpace();
+                      long total = Files.getFileStore(directory).getTotalSpace();
+                      return "Recording folder: " + directory.toAbsolutePath() + "; free: " + formatBytes(free) + " of " + formatBytes(total);
+                  } catch (IOException exception) {
+                      return "Could not read disk space: " + safeMessage(exception);
+                  }
+              }
+
+              private static String formatBytes(long bytes) {
+                  if (bytes >= 1024L * 1024L * 1024L) return String.format(java.util.Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+                  return String.format(java.util.Locale.ROOT, "%.0f MB", bytes / (1024.0 * 1024.0));
+              }
+
+          """
           needle = "    public static synchronized String status() {"
           if needle not in s:
               raise SystemExit("status() insertion point did not match.")
@@ -101,8 +128,11 @@ jobs:
           manager.write_text(s)
           client = Path("flamecapture-src/FlameCapture/src/main/java/dev/flamelabs/flamecapture/FlameCaptureClient.java")
           s = client.read_text()
-          needle = '                        .then(ClientCommandManager.literal("status")\\n                                .executes(context -> respond(RecordingManager.status())))'
-          repl = needle + '\\n                        .then(ClientCommandManager.literal("disk")\\n                                .executes(context -> respond(RecordingManager.diskStatus())))'
+          needle = """                        .then(ClientCommandManager.literal("status")
+                                  .executes(context -> respond(RecordingManager.status())))"""
+          repl = needle + """
+                          .then(ClientCommandManager.literal("disk")
+                                  .executes(context -> respond(RecordingManager.diskStatus())))"""
           if needle not in s:
               raise SystemExit("status command insertion point did not match.")
           client.write_text(s.replace(needle, repl, 1))
