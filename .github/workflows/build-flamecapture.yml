@@ -1,4 +1,4 @@
-name: Build FlameCapture Fabric mod
+name: Build FlameCapture Fabric mod (0.4.0)
 
 on:
   workflow_dispatch:
