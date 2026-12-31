@@ -69,6 +69,55 @@ jobs:
           echo "===== MOD METADATA ====="
           find flamecapture-src -type f \( -name 'fabric.mod.json' -o -name '*.mixins.json' -o -name 'build.gradle' -o -name 'gradle.properties' \) -print -exec cat {} \;
 
+
+      - name: Fix FFmpeg encoder discovery pipe handling
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("flamecapture-src/FlameCapture/src/main/java/dev/flamelabs/flamecapture/recording/FfmpegLocator.java")
+          source = p.read_text()
+          old = """        Process process = new ProcessBuilder(ffmpeg, "-hide_banner", "-encoders")
+                        .redirectErrorStream(true)
+                        .start();
+                if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                    process.destroyForcibly();
+                    throw new IOException("Timed out while checking available FFmpeg encoders.");
+                }
+                byte[] output;
+                try (var stream = process.getInputStream()) {
+                    output = stream.readAllBytes();
+                }
+                if (process.exitValue() != 0) {
+                    throw new IOException("FFmpeg could not list its available encoders.");
+                }
+                String encoders = new String(output, java.nio.charset.StandardCharsets.UTF_8);
+          """
+          new = """        Path encoderListing = Files.createTempFile("flamecapture-ffmpeg-encoders-", ".txt");
+                String encoders;
+                try {
+                    Process process = new ProcessBuilder(ffmpeg, "-hide_banner", "-encoders")
+                            .redirectErrorStream(true)
+                            .redirectOutput(encoderListing.toFile())
+                            .start();
+                    if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                        process.destroyForcibly();
+                        throw new IOException("Timed out while checking available FFmpeg encoders.");
+                    }
+                    if (process.exitValue() != 0) {
+                        throw new IOException("FFmpeg could not list its available encoders.");
+                    }
+                    encoders = Files.readString(encoderListing, java.nio.charset.StandardCharsets.UTF_8);
+                } finally {
+                    Files.deleteIfExists(encoderListing);
+                }
+          """
+          if old not in source:
+              raise SystemExit("Expected encoder discovery block not found; refusing an unsafe patch.")
+          p.write_text(source.replace(old, new, 1))
+          print("Patched FFmpeg encoder discovery to redirect output to a temp file before waiting.")
+          PY
+
       - name: Build Fabric mod
         shell: bash
         run: |
