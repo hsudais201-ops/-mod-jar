@@ -8,7 +8,7 @@
 - Fabric Loader **0.18.2 or newer**
 - Fabric API **0.139.4+1.21.11**
 - Java **21**
-- Mod version **0.3.0**
+- Mod version **0.4.0**
 - Mod ID: `flamecapture`
 
 ## Install
@@ -41,10 +41,13 @@ Client commands:
 - `/flamecapture bitrate <2..100>`
 - `/flamecapture resolution <width> <height>`
 - `/flamecapture native`
+- `/flamecapture audio help` — show supported audio input formats.
+- `/flamecapture audio off` — disable audio capture.
+- `/flamecapture audio FORMAT:DEVICE` — configure audio for the next recording.
 
 Videos are saved in the Minecraft game directory's `flamecapture/` folder. FFmpeg diagnostic logs are kept beside the output video.
 
-## Features in 0.3.0
+## Features in 0.4.0
 
 - Captures rendered gameplay frames and encodes MP4/H.264 through FFmpeg.
 - Automatically checks available H.264 encoders and prefers supported hardware encoders, with libx264 fallback.
@@ -52,11 +55,16 @@ Videos are saved in the Minecraft game directory's `flamecapture/` folder. FFmpe
 - Supports pause/resume, countdown, quality presets, configurable FPS, bitrate and output resolution.
 - Stops safely on game resolution changes and low disk space.
 - Includes disk-space diagnostics and FFmpeg failure-log hints.
+- Adds optional FFmpeg AAC audio input capture, disabled by default.
+
+## Optional audio setup
+
+Audio is off by default. Examples: `/flamecapture audio pulse:@DEFAULT_MONITOR@` on many Linux PipeWire/PulseAudio systems, `/flamecapture audio wasapi:default` for Windows WASAPI loopback, `/flamecapture audio dshow:DEVICE` for a Windows microphone, or `/flamecapture audio avfoundation:DEVICE` on macOS. Game audio requires an OS loopback/monitor source; a normal microphone captures microphone input. Device names and permissions vary. Audio is encoded as AAC at 192 kbps. If FFmpeg cannot open the device, use `/flamecapture audio off` and inspect the `.ffmpeg.log` file.
 
 ## Important limitations
 
 - FFmpeg is required and is not bundled or automatically installed.
-- The current build records **video only**; game audio and microphone capture are not implemented.
+- Audio capture is optional and requires a working FFmpeg input device. Configure an OS loopback/monitor device for game audio, or a microphone/input device for microphone capture.
 - Replay buffer, webcam overlay, editing tools, and a graphical settings screen are not implemented.
 - The mod captures the game's actual main framebuffer. Selecting 4K output does not make Minecraft render in 4K; genuine 4K detail requires a 3840x2160 game framebuffer.
 - 4K at 120 FPS is a target, not a guarantee. The game must render at that rate and the device must sustain capture and encoding. Lower-end devices should start at 720p/1080p and 30/60 FPS.
