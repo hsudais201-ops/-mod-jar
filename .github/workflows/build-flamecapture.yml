@@ -25,14 +25,6 @@ jobs:
           find flamecapture-src -maxdepth 3 -type f | sort | head -100
           test -f "$(find flamecapture-src -name build.gradle -o -name build.gradle.kts | head -1)" || { echo "::error::No Gradle build file found in source ZIP."; exit 1; }
 
-      - name: Export complete extracted source for audit
-        uses: actions/upload-artifact@v4
-        with:
-          name: FlameCapture-source-audit
-          path: flamecapture-src/FlameCapture
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
@@ -88,92 +80,19 @@ jobs:
           print("Metadata dependencies:", data["depends"])
           PY
 
-      - name: Add disk space protection and status command
+      - name: Apply reproducible source repairs
         shell: bash
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          base = Path("flamecapture-src/FlameCapture/src/main/java/dev/flamelabs/flamecapture")
-          p = base / "recording/RecordingManager.java"
-          s = p.read_text()
-          pattern = r'(?m)^(\s*)Path gameDirectory = client\.gameDirectory\.toPath\(\);\s*\n\s*CaptureConfig\.load\(gameDirectory\);'
-          replacement = r'''\1Path gameDirectory = client.gameDirectory.toPath();
-          Path outputDirectory = gameDirectory.resolve("flamecapture");
-          try {
-              Files.createDirectories(outputDirectory);
-              long free = Files.getFileStore(outputDirectory).getUsableSpace();
-              if (free < 512L * 1024L * 1024L) return "Not enough disk space: keep at least 512 MB free before recording.";
-          } catch (IOException exception) {
-              return "Cannot check recording storage: " + safeMessage(exception);
-          }
-          CaptureConfig.load(gameDirectory);'''
-          s, count = re.subn(pattern, replacement, s, count=1)
-          if count != 1: raise SystemExit("Could not locate recording startup for disk preflight.")
-          s = re.sub(r'(?m)^\s*Path outputDirectory = gameDirectory\.resolve\("flamecapture"\);\s*\n(?=\s*Path output = outputDirectory\.resolve)', '', s, count=1)
-          method = r'''    public static synchronized String diskStatus() {
-              try {
-                  Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve("flamecapture");
-                  Files.createDirectories(directory);
-                  long free = Files.getFileStore(directory).getUsableSpace();
-                  long total = Files.getFileStore(directory).getTotalSpace();
-                  return "Recording folder: " + directory.toAbsolutePath() + "; free: " + formatBytes(free) + " of " + formatBytes(total);
-              } catch (IOException exception) {
-                  return "Could not read disk space: " + safeMessage(exception);
-              }
-          }
+          python3 FlameCapture-source-fixes.py
+          python3 -m py_compile FlameCapture-source-fixes.py
 
-          private static String formatBytes(long bytes) {
-              if (bytes >= 1024L * 1024L * 1024L) return String.format(java.util.Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
-              return String.format(java.util.Locale.ROOT, "%.0f MB", bytes / (1024.0 * 1024.0));
-          }
-
-          '''
-          if "public static synchronized String diskStatus()" not in s:
-              s = s.replace("    public static synchronized String status() {", method + "    public static synchronized String status() {", 1)
-          p.write_text(s)
-          p = base / "FlameCaptureClient.java"
-          s = p.read_text()
-          if 'literal("disk")' not in s:
-              s, count = re.subn(r'(\.then\(ClientCommandManager\.literal\("status"\)\s*\.executes\(context -> respond\(RecordingManager\.status\(\)\)\)\))', r'\1\n                        .then(ClientCommandManager.literal("disk").executes(context -> respond(RecordingManager.diskStatus())))', s, count=1)
-              if count != 1: raise SystemExit("Could not locate /flamecapture status command.")
-          p.write_text(s)
-          print("Added disk-space preflight and /flamecapture disk.")
-          PY
-
-      - name: Fix FFmpeg encoder discovery pipe handling
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p = Path("flamecapture-src/FlameCapture/src/main/java/dev/flamelabs/flamecapture/recording/FfmpegLocator.java")
-          source = p.read_text()
-          pattern = r'(?ms)^\s*Process process = new ProcessBuilder\(ffmpeg, "-hide_banner", "-encoders"\).*?^\s*String encoders = new String\(output, java\.nio\.charset\.StandardCharsets\.UTF_8\);'
-          replacement = """        Path encoderListing = Files.createTempFile("flamecapture-ffmpeg-encoders-", ".txt");
-                String encoders;
-                try {
-                    Process process = new ProcessBuilder(ffmpeg, "-hide_banner", "-encoders")
-                            .redirectErrorStream(true)
-                            .redirectOutput(encoderListing.toFile())
-                            .start();
-                    if (!process.waitFor(5, TimeUnit.SECONDS)) {
-                        process.destroyForcibly();
-                        throw new IOException("Timed out while checking available FFmpeg encoders.");
-                    }
-                    if (process.exitValue() != 0) {
-                        throw new IOException("FFmpeg could not list its available encoders.");
-                    }
-                    encoders = Files.readString(encoderListing, java.nio.charset.StandardCharsets.UTF_8);
-                } finally {
-                    Files.deleteIfExists(encoderListing);
-                }"""
-          updated, count = re.subn(pattern, replacement, source, count=1)
-          if count != 1:
-              raise SystemExit("Expected FFmpeg encoder discovery block not found; refusing an unsafe patch.")
-          p.write_text(updated)
-          print("Patched FFmpeg encoder discovery: output is redirected to a temporary file, avoiding a full-pipe wait deadlock.")
-          PY
+      - name: Export patched complete source for audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlameCapture-source-audit
+          path: flamecapture-src/FlameCapture
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Build Fabric mod
         shell: bash
