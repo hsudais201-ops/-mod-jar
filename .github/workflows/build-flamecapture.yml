@@ -25,6 +25,14 @@ jobs:
           find flamecapture-src -maxdepth 3 -type f | sort | head -100
           test -f "$(find flamecapture-src -name build.gradle -o -name build.gradle.kts | head -1)" || { echo "::error::No Gradle build file found in source ZIP."; exit 1; }
 
+      - name: Export complete extracted source for audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlameCapture-source-audit
+          path: flamecapture-src/FlameCapture
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
