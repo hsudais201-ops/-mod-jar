@@ -1,0 +1,214 @@
+from pathlib import Path
+import re
+
+root = Path("FlameCapture")
+if not root.exists():
+    root = Path("flamecapture-src/FlameCapture")
+base = root / "src/main/java/dev/flamelabs/flamecapture"
+
+# FFmpeg encoder listing: redirect to a file so a full stdout pipe cannot deadlock waitFor().
+p = base / "recording/FfmpegLocator.java"
+s = p.read_text()
+pattern = r'(?ms)^\s*Process process = new ProcessBuilder\(ffmpeg, "-hide_banner", "-encoders"\).*?^\s*String encoders = new String\(output, java\.nio\.charset\.StandardCharsets\.UTF_8\);'
+replacement = """        Path encoderListing = Files.createTempFile("flamecapture-ffmpeg-encoders-", ".txt");
+        String encoders;
+        try {
+            Process process = new ProcessBuilder(ffmpeg, "-hide_banner", "-encoders")
+                    .redirectErrorStream(true)
+                    .redirectOutput(encoderListing.toFile())
+                    .start();
+            if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                process.waitFor(2, TimeUnit.SECONDS);
+                throw new IOException("Timed out while checking available FFmpeg encoders.");
+            }
+            if (process.exitValue() != 0) {
+                throw new IOException("FFmpeg could not list its available encoders.");
+            }
+            encoders = Files.readString(encoderListing, java.nio.charset.StandardCharsets.UTF_8);
+        } finally {
+            Files.deleteIfExists(encoderListing);
+        }"""
+s, n = re.subn(pattern, replacement, s, count=1)
+if n != 1:
+    raise SystemExit("FFmpeg encoder listing patch did not match exactly once")
+old = """        boolean finished = process.waitFor(6, TimeUnit.SECONDS);
+        if (!finished) {
+            process.destroyForcibly();
+            return false;
+        }
+        return process.exitValue() == 0;"""
+new = """        try {
+            boolean finished = process.waitFor(6, TimeUnit.SECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                process.waitFor(2, TimeUnit.SECONDS);
+                return false;
+            }
+            return process.exitValue() == 0;
+        } catch (InterruptedException interrupted) {
+            process.destroyForcibly();
+            Thread.currentThread().interrupt();
+            throw interrupted;
+        } finally {
+            if (process.isAlive()) process.destroyForcibly();
+        }"""
+if old not in s:
+    raise SystemExit("FFmpeg encoder probe block did not match")
+s = s.replace(old, new, 1)
+p.write_text(s)
+
+# Session lifecycle, low-disk safety, stop reason, and FFmpeg log diagnostics.
+p = base / "recording/RecordingSession.java"
+s = p.read_text()
+s = s.replace("""    private final CountDownLatch finished = new CountDownLatch(1);
+
+    private volatile boolean acceptingFrames = true;""", """    private final CountDownLatch finished = new CountDownLatch(1);
+    private final AtomicReference<String> stopReason = new AtomicReference<>("");
+
+    private volatile boolean acceptingFrames = true;""", 1)
+s = s.replace("""    private Process process;
+    private OutputStream encoderInput;""", """    private Process process;
+    private Path logFile;
+    private OutputStream encoderInput;""", 1)
+s = s.replace("""        Path logFile = outputFile.resolveSibling(outputFile.getFileName() + ".ffmpeg.log");
+        List<String> command = buildCommand();""", """        logFile = outputFile.resolveSibling(outputFile.getFileName() + ".ffmpeg.log");
+        List<String> command = buildCommand();""", 1)
+s = s.replace("""    public void requestStop(String reason) {
+        acceptingFrames = false;
+        stopRequested = true;
+    }
+""", """    public void requestStop(String reason) {
+        if (reason != null && !reason.isBlank()) stopReason.compareAndSet("", reason.trim());
+        acceptingFrames = false;
+        stopRequested = true;
+    }
+
+    /** Emergency shutdown to unblock a stuck encoder pipe. */
+    public void forceStop() {
+        acceptingFrames = false;
+        stopRequested = true;
+        Process current = process;
+        if (current != null && current.isAlive()) current.destroyForcibly();
+    }
+
+    public String stopReason() {
+        return stopReason.get();
+    }
+""", 1)
+s = s.replace("""        boolean wasPaused = false;
+
+        try {
+            while (true) {""", """        boolean wasPaused = false;
+        long lastDiskCheck = System.nanoTime();
+
+        try {
+            while (true) {
+                long now = System.nanoTime();
+                if (!stopRequested && now - lastDiskCheck >= TimeUnit.SECONDS.toNanos(5)) {
+                    lastDiskCheck = now;
+                    try {
+                        if (Files.getFileStore(outputFile.getParent()).getUsableSpace() < 256L * 1024L * 1024L) {
+                            requestStop("Recording stopped automatically because less than 256 MB of disk space remains.");
+                        }
+                    } catch (IOException ignored) {
+                        // A transient disk query failure must not interrupt recording.
+                    }
+                }""", 1)
+s = s.replace("""failure = new IOException("FFmpeg did not finish the MP4 in time; check the FFmpeg log next to the video.");""", """failure = new IOException("FFmpeg did not finish the MP4 in time. " + logHint());""", 1)
+s = s.replace("""failure = new IOException("FFmpeg exited with code " + process.exitValue() + ". Check the FFmpeg log next to the video.");""", """failure = new IOException("FFmpeg exited with code " + process.exitValue() + ". " + logHint() + logTail());""", 1)
+s = s.replace("""            } catch (InterruptedException interruptedException) {
+                Thread.currentThread().interrupt();
+                if (failure == null) {
+                    failure = interruptedException;
+                }
+            }
+
+            if (failure == null && !Files.isRegularFile(outputFile)) {""", """            } catch (InterruptedException interruptedException) {
+                Thread.currentThread().interrupt();
+                if (process != null && process.isAlive()) process.destroyForcibly();
+                if (failure == null) failure = interruptedException;
+            }
+
+            if (failure == null && !Files.isRegularFile(outputFile)) {""", 1)
+s = s.replace("""    private static String safeMessage(Throwable throwable) {""", """    private String logHint() {
+        return logFile == null ? "FFmpeg log is unavailable." : "FFmpeg log: " + logFile.toAbsolutePath();
+    }
+
+    private String logTail() {
+        if (logFile == null || !Files.isRegularFile(logFile)) return "";
+        try {
+            List<String> lines = Files.readAllLines(logFile);
+            int start = Math.max(0, lines.size() - 12);
+            String tail = String.join("\\\\n", lines.subList(start, lines.size())).trim();
+            return tail.isEmpty() ? "" : "\\\\nFFmpeg output:\\\\n" + tail;
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
+
+    private static String safeMessage(Throwable throwable) {""", 1)
+p.write_text(s)
+
+# Disk-space preflight and /flamecapture disk diagnostic.
+p = base / "recording/RecordingManager.java"
+s = p.read_text()
+s = s.replace("""        Path gameDirectory = client.gameDirectory.toPath();
+        CaptureConfig.load(gameDirectory);""", """        Path gameDirectory = client.gameDirectory.toPath();
+        Path outputDirectory = gameDirectory.resolve("flamecapture");
+        try {
+            Files.createDirectories(outputDirectory);
+            long free = Files.getFileStore(outputDirectory).getUsableSpace();
+            if (free < 512L * 1024L * 1024L) return "Not enough disk space. Keep at least 512 MB free before recording.";
+        } catch (IOException exception) {
+            return "Cannot check recording storage: " + safeMessage(exception);
+        }
+        CaptureConfig.load(gameDirectory);""", 1)
+s = s.replace("""        Path outputDirectory = gameDirectory.resolve("flamecapture");
+        Path output = outputDirectory.resolve""", """        Path output = outputDirectory.resolve""", 1)
+s = s.replace("""        if (current != null) {
+            current.awaitFinished(15, TimeUnit.SECONDS);
+        }
+        if (preparing != null && preparing.isAlive()) {""", """        if (current != null && !current.awaitFinished(15, TimeUnit.SECONDS)) {
+            current.forceStop();
+            current.awaitFinished(3, TimeUnit.SECONDS);
+        }
+        if (preparing != null && preparing.isAlive()) {""", 1)
+insert = """    public static synchronized String diskStatus() {
+        try {
+            Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve("flamecapture");
+            Files.createDirectories(directory);
+            var store = Files.getFileStore(directory);
+            return "Recording folder: " + directory.toAbsolutePath()
+                    + "; free: " + formatBytes(store.getUsableSpace())
+                    + " of " + formatBytes(store.getTotalSpace());
+        } catch (IOException exception) {
+            return "Could not read disk space: " + safeMessage(exception);
+        }
+    }
+
+    private static String formatBytes(long bytes) {
+        if (bytes >= 1024L * 1024L * 1024L) {
+            return String.format(java.util.Locale.ROOT, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+        }
+        return String.format(java.util.Locale.ROOT, "%.0f MB", bytes / (1024.0 * 1024.0));
+    }
+
+"""
+if "public static synchronized String diskStatus()" not in s:
+    s = s.replace("    public static synchronized String status() {", insert + "    public static synchronized String status() {", 1)
+p.write_text(s)
+
+p = base / "FlameCaptureClient.java"
+s = p.read_text()
+needle = """                        .then(ClientCommandManager.literal("status")
+                                .executes(context -> respond(RecordingManager.status())))"""
+replacement = needle + """
+                        .then(ClientCommandManager.literal("disk")
+                                .executes(context -> respond(RecordingManager.diskStatus())))"""
+if 'literal("disk")' not in s:
+    if needle not in s: raise SystemExit("Could not find status command for disk command insertion")
+    s = s.replace(needle, replacement, 1)
+p.write_text(s)
+
+print("FlameCapture source repairs applied successfully.")
