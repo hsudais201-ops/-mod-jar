@@ -40,10 +40,13 @@ jobs:
       - name: Apply compatible Fabric Loom patch
         shell: bash
         run: |
-          BUILD_FILE="$(find flamecapture-src -name build.gradle -o -name build.gradle.kts | head -1)"
-          echo "Using stable Fabric Loom 1.14.10 (1.14.0 is not published in the configured plugin repository)."
-          sed -i "s/version '1.14.0'/version '1.14.10'/; s/version \"1.14.0\"/version \"1.14.10\"/" "$BUILD_FILE"
-          grep -n "fabric-loom\|loom" "$BUILD_FILE" | head -10
+          PROJECT_DIR="$(dirname "$(find flamecapture-src -name build.gradle -o -name build.gradle.kts | head -1)")"
+          echo "Project directory: $PROJECT_DIR"
+          if [ -f "$PROJECT_DIR/gradle.properties" ]; then
+            sed -i 's/^loom_version=.*/loom_version=1.14.10/' "$PROJECT_DIR/gradle.properties"
+            grep -n 'loom_version' "$PROJECT_DIR/gradle.properties"
+          fi
+          grep -RIn "fabric-loom" "$PROJECT_DIR" --include='build.gradle' --include='build.gradle.kts' --include='settings.gradle' --include='settings.gradle.kts' || true
 
       - name: Build Fabric mod
         shell: bash
