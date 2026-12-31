@@ -84,7 +84,8 @@ jobs:
         shell: bash
         run: |
           python3 FlameCapture-source-fixes.py
-          python3 -m py_compile FlameCapture-source-fixes.py
+          python3 FlameCapture-audio-patch.py
+          python3 -m py_compile FlameCapture-source-fixes.py FlameCapture-audio-patch.py
 
       - name: Export patched complete source for audit
         uses: actions/upload-artifact@v4
