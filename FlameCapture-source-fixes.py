@@ -233,6 +233,10 @@ if readme.exists():
     value = value.replace("flamecapture-0.2.0.jar", "flamecapture-0.3.0.jar")
     value = value.replace("- /flamecapture start, /flamecapture stop, /flamecapture status",
                           "- /flamecapture start, /flamecapture stop, /flamecapture status, and /flamecapture disk (free-space diagnostics)")
+    tick = chr(96)
+    old_commands = "- " + tick + "/flamecapture start" + tick + ", " + tick + "/flamecapture stop" + tick + ", " + tick + "/flamecapture status" + tick
+    new_commands = old_commands + ", and " + tick + "/flamecapture disk" + tick + " (free-space diagnostics)"
+    value = value.replace(old_commands, new_commands)
     readme.write_text(value)
 
 # Add focused unit tests for configuration validation and quality presets.
@@ -330,5 +334,57 @@ if changelog.exists():
     if "## 0.3.0" not in value:
         value = value.replace("# Changelog\n", "# Changelog\n\n## 0.3.0\n\n- Fixed FFmpeg encoder-listing pipe deadlock and ensured timed-out probe processes are terminated.\n- Added recording disk-space preflight, low-space auto-stop, and /flamecapture disk.\n- Added forced encoder cleanup on client shutdown timeout and richer FFmpeg failure diagnostics.\n- Added automated configuration and preset unit tests.\n- Aligned metadata and documentation with the supported Fabric client versions.\n\n")
         changelog.write_text(value)
+
+
+# Surface automatic stop causes in the final status and save notification.
+manager = base / "recording/RecordingManager.java"
+s = manager.read_text()
+old_finish = """        Runnable task = () -> {
+            synchronized (RecordingManager.class) {
+                session = null;
+                capturing = false;
+                paused = false;
+                finalizing = false;
+                if (failure == null) {
+                    lastStatus = "Saved: " + output.getFileName();
+                } else {
+                    lastStatus = "Recording failed: " + safeMessage(failure);
+                }
+            }
+            if (!shuttingDown) {
+                if (failure == null) {
+                    tell(client, "Saved video: " + output.toAbsolutePath());
+                } else {
+                    tell(client, "Recording export failed: " + safeMessage(failure));
+                }
+            }
+        };"""
+new_finish = """        Runnable task = () -> {
+            String stopReason = "";
+            synchronized (RecordingManager.class) {
+                if (session != null) stopReason = session.stopReason();
+                session = null;
+                capturing = false;
+                paused = false;
+                finalizing = false;
+                if (failure == null) {
+                    lastStatus = "Saved: " + output.getFileName()
+                            + (stopReason.isBlank() ? "" : " (" + stopReason + ")");
+                } else {
+                    lastStatus = "Recording failed: " + safeMessage(failure);
+                }
+            }
+            if (!shuttingDown) {
+                if (failure == null) {
+                    tell(client, "Saved video: " + output.toAbsolutePath()
+                            + (stopReason.isBlank() ? "" : " (" + stopReason + ")"));
+                } else {
+                    tell(client, "Recording export failed: " + safeMessage(failure));
+                }
+            }
+        };"""
+if old_finish in s:
+    s = s.replace(old_finish, new_finish, 1)
+manager.write_text(s)
 
 print("FlameCapture source repairs applied successfully.")
