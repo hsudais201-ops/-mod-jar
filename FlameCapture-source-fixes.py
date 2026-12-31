@@ -245,6 +245,9 @@ if build.exists():
         if "junit-jupiter" not in value:
             value = value.replace('    modImplementation "net.fabricmc:fabric-api:\${project.fabric_api_version}"',
                                   '    modImplementation "net.fabricmc:fabric-api:\${project.fabric_api_version}"\n    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
+    if "junit-jupiter" not in value:
+        value = value.replace('    modImplementation "net.fabricmc.fabric-api:fabric-api:\${project.fabric_api_version}"',
+                              '    modImplementation "net.fabricmc.fabric-api:fabric-api:\${project.fabric_api_version}"\\n    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
     if "useJUnitPlatform()" not in value:
         value += "\n\ntest {\n    useJUnitPlatform()\n}\n"
     build.write_text(value)
