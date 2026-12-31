@@ -140,8 +140,8 @@ s = s.replace("""    private static String safeMessage(Throwable throwable) {"""
         try {
             List<String> lines = Files.readAllLines(logFile);
             int start = Math.max(0, lines.size() - 12);
-            String tail = String.join("\n", lines.subList(start, lines.size())).trim();
-            return tail.isEmpty() ? "" : "\nFFmpeg output:\n" + tail;
+            String tail = String.join("\\n", lines.subList(start, lines.size())).trim();
+            return tail.isEmpty() ? "" : "\\nFFmpeg output:\\n" + tail;
         } catch (IOException ignored) {
             return "";
         }
