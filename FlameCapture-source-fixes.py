@@ -211,4 +211,116 @@ if 'literal("disk")' not in s:
     s = s.replace(needle, replacement, 1)
 p.write_text(s)
 
+
+# Keep source metadata and user documentation aligned with the supported client profile.
+props = root / "gradle.properties"
+if props.exists():
+    value = props.read_text()
+    value = re.sub(r"(?m)^mod_version=.*$", "mod_version=0.3.0", value)
+    props.write_text(value)
+metadata = root / "src/main/resources/fabric.mod.json"
+if metadata.exists():
+    value = metadata.read_text()
+    value = value.replace('"description": "A lightweight in-game Minecraft recorder with bounded asynchronous capture and hardware encoder detection."',
+                          '"description": "Client-side Minecraft gameplay video recorder with bounded capture, FFmpeg encoding, and recording diagnostics."')
+    metadata.write_text(value)
+readme = root / "README.md"
+if readme.exists():
+    value = readme.read_text()
+    value = value.replace("Fabric Loader **0.18.4 or newer**", "Fabric Loader **0.18.2 or newer**")
+    value = value.replace("Fabric API **0.141.7+1.21.11**", "Fabric API **0.139.4+1.21.11**")
+    value = value.replace("Install Fabric API 0.141.7+1.21.11.", "Install Fabric API 0.139.4+1.21.11.")
+    value = value.replace("flamecapture-0.2.0.jar", "flamecapture-0.3.0.jar")
+    value = value.replace("- /flamecapture start, /flamecapture stop, /flamecapture status",
+                          "- /flamecapture start, /flamecapture stop, /flamecapture status, and /flamecapture disk (free-space diagnostics)")
+    readme.write_text(value)
+
+# Add focused unit tests for configuration validation and quality presets.
+build = root / "build.gradle"
+if build.exists():
+    value = build.read_text()
+    if "junit-jupiter" not in value:
+        value = value.replace('    modImplementation "net.fabricmc:fabric-api:fabric-api:\${project.fabric_api_version}"',
+                              '    modImplementation "net.fabricmc:fabric-api:fabric-api:\${project.fabric_api_version}"\n    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
+        if "junit-jupiter" not in value:
+            value = value.replace('    modImplementation "net.fabricmc:fabric-api:\${project.fabric_api_version}"',
+                                  '    modImplementation "net.fabricmc:fabric-api:\${project.fabric_api_version}"\n    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
+    if "useJUnitPlatform()" not in value:
+        value += "\n\ntest {\n    useJUnitPlatform()\n}\n"
+    build.write_text(value)
+
+test = root / "src/test/java/dev/flamelabs/flamecapture/recording/CaptureConfigTest.java"
+test.parent.mkdir(parents=True, exist_ok=True)
+test.write_text("""package dev.flamelabs.flamecapture.recording;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CaptureConfigTest {
+    @TempDir Path tempDir;
+
+    @Test
+    void loadsSafeDefaults() {
+        CaptureConfig.load(tempDir);
+        assertEquals(60, CaptureConfig.fps());
+        assertEquals(24, CaptureConfig.bitrateMbps());
+        assertEquals(2, CaptureConfig.maxInflightCaptures());
+    }
+
+    @Test
+    void clampsInvalidConfigurationValues() throws Exception {
+        Path config = tempDir.resolve("config/flamecapture.properties");
+        Files.createDirectories(config.getParent());
+        Properties values = new Properties();
+        values.setProperty("fps", "999");
+        values.setProperty("bitrateMbps", "-4");
+        values.setProperty("maxInflightCaptures", "20");
+        try (var writer = Files.newBufferedWriter(config)) { values.store(writer, "test"); }
+        CaptureConfig.load(tempDir);
+        assertEquals(120, CaptureConfig.fps());
+        assertEquals(2, CaptureConfig.bitrateMbps());
+        assertEquals(3, CaptureConfig.maxInflightCaptures());
+    }
+
+    @Test
+    void roundsOutputDimensionsDownToEvenValues() {
+        CaptureConfig.load(tempDir);
+        CaptureConfig.setOutputSize(1921, 1081);
+        assertEquals(1920, CaptureConfig.outputWidth(800));
+        assertEquals(1080, CaptureConfig.outputHeight(600));
+    }
+
+    @Test
+    void qualityPresetsSetExpectedTargets() {
+        CaptureConfig.load(tempDir);
+        CaptureConfig.setPreset("low");
+        assertEquals(30, CaptureConfig.fps());
+        assertEquals(8, CaptureConfig.bitrateMbps());
+        assertEquals(1280, CaptureConfig.outputWidth(1920));
+        CaptureConfig.setPreset("ultra");
+        assertEquals(120, CaptureConfig.fps());
+        assertEquals(60, CaptureConfig.bitrateMbps());
+        assertEquals(3840, CaptureConfig.outputWidth(1920));
+    }
+
+    @Test
+    void rejectsInvalidResolution() {
+        CaptureConfig.load(tempDir);
+        assertThrows(IllegalArgumentException.class, () -> CaptureConfig.setOutputSize(0, 720));
+    }
+}
+""")
+changelog = root / "CHANGELOG.md"
+if changelog.exists():
+    value = changelog.read_text()
+    if "## 0.3.0" not in value:
+        value = value.replace("# Changelog\n", "# Changelog\n\n## 0.3.0\n\n- Fixed FFmpeg encoder-listing pipe deadlock and ensured timed-out probe processes are terminated.\n- Added recording disk-space preflight, low-space auto-stop, and /flamecapture disk.\n- Added forced encoder cleanup on client shutdown timeout and richer FFmpeg failure diagnostics.\n- Added automated configuration and preset unit tests.\n- Aligned metadata and documentation with the supported Fabric client versions.\n\n")
+        changelog.write_text(value)
+
 print("FlameCapture source repairs applied successfully.")
