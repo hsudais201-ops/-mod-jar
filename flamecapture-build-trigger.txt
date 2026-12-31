@@ -1,1 +1,3 @@
 Trigger FlameCapture CI after Gradle property patch.
+
+Retry after adding compile diagnostics.
