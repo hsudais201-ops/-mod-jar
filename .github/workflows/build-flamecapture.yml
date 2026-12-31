@@ -56,6 +56,30 @@ jobs:
           grep -RIn "fabric-loom" "$PROJECT_DIR" --include='build.gradle' --include='build.gradle.kts' --include='settings.gradle' --include='settings.gradle.kts' || true
 
 
+      - name: Match Fabric dependency versions to reported client
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          project = Path("flamecapture-src/FlameCapture")
+          props = project / "gradle.properties"
+          text = props.read_text()
+          text = text.replace("loader_version=0.18.4", "loader_version=0.18.2")
+          text = text.replace("fabric_api_version=0.141.7+1.21.11", "fabric_api_version=0.139.4+1.21.11")
+          props.write_text(text)
+          metadata = next(project.rglob("fabric.mod.json"))
+          data = json.loads(metadata.read_text())
+          data["depends"]["fabric-api"] = ">=0.139.4"
+          metadata.write_text(json.dumps(data, indent=2) + "\\n")
+          print("Configured minimums for Fabric Loader 0.18.2 and Fabric API 0.139.4+1.21.11.")
+          print("Gradle properties:")
+          for line in props.read_text().splitlines():
+              if line.startswith(("loader_version=", "fabric_api_version=")):
+                  print(line)
+          print("Metadata dependencies:", data["depends"])
+          PY
+
       - name: Fix FFmpeg encoder discovery pipe handling
         shell: bash
         run: |
