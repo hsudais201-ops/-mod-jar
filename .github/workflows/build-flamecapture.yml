@@ -55,6 +55,20 @@ jobs:
           fi
           grep -RIn "fabric-loom" "$PROJECT_DIR" --include='build.gradle' --include='build.gradle.kts' --include='settings.gradle' --include='settings.gradle.kts' || true
 
+
+      - name: Audit FlameCapture source files
+        shell: bash
+        run: |
+          echo "===== SOURCE FILE INVENTORY ====="
+          find flamecapture-src -type f | sort
+          echo "===== JAVA SOURCE CONTENTS ====="
+          while IFS= read -r file; do
+            echo "===== FILE: $file ====="
+            cat "$file"
+          done < <(find flamecapture-src -type f -name '*.java' | sort)
+          echo "===== MOD METADATA ====="
+          find flamecapture-src -type f \( -name 'fabric.mod.json' -o -name '*.mixins.json' -o -name 'build.gradle' -o -name 'gradle.properties' \) -print -exec cat {} \;
+
       - name: Build Fabric mod
         shell: bash
         run: |
