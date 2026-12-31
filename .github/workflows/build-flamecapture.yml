@@ -4,8 +4,7 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'FlameCapture-source.zip'
-      - '.github/workflows/build-flamecapture.yml'
+      - '**'
 
 permissions:
   contents: read
