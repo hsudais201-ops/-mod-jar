@@ -80,6 +80,69 @@ jobs:
           print("Metadata dependencies:", data["depends"])
           PY
 
+      - name: Add recording storage safety and disk status command
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("flamecapture-src/FlameCapture/src/main/java/dev/flamelabs/flamecapture/recording/RecordingManager.java")
+          s = p.read_text()
+          old = """        Path gameDirectory = client.gameDirectory.toPath();
+          CaptureConfig.load(gameDirectory);"""
+          new = """        Path gameDirectory = client.gameDirectory.toPath();
+          Path outputDirectory = gameDirectory.resolve("flamecapture");
+          try {
+            Files.createDirectories(outputDirectory);
+            long freeBytes = Files.getFileStore(outputDirectory).getUsableSpace();
+            if (freeBytes < 512L * 1024L * 1024L) {
+                return "Not enough free disk space. FlameCapture requires at least 512 MB free before recording.";
+            }
+          } catch (IOException exception) {
+            return "Cannot check recording storage: " + safeMessage(exception);
+          }
+          CaptureConfig.load(gameDirectory);"""
+          if old not in s: raise SystemExit("Could not find start() storage preflight insertion point")
+          s = s.replace(old, new, 1)
+          s = s.replace('        Path outputDirectory = gameDirectory.resolve("flamecapture");\n        Path output = outputDirectory.resolve(', '        Path output = outputDirectory.resolve(', 1)
+          needle = """    public static synchronized String status() {
+"""
+          method = """    public static synchronized String diskStatus() {
+        try {
+            Path directory = Minecraft.getInstance().gameDirectory.toPath().resolve("flamecapture");
+            Files.createDirectories(directory);
+            long free = Files.getFileStore(directory).getUsableSpace();
+            long total = Files.getFileStore(directory).getTotalSpace();
+            return "Recording folder: " + directory.toAbsolutePath()
+                    + "; free: " + formatBytes(free) + " of " + formatBytes(total)
+                    + (free < 512L * 1024L * 1024L ? " — LOW SPACE: recording is blocked below 512 MB free." : "");
+        } catch (IOException exception) {
+            return "Could not read recording disk space: " + safeMessage(exception);
+        }
+    }
+
+    private static String formatBytes(long bytes) {
+        double gib = bytes / (1024.0 * 1024.0 * 1024.0);
+        if (gib >= 1.0) return String.format(java.util.Locale.ROOT, "%.2f GB", gib);
+        return String.format(java.util.Locale.ROOT, "%.0f MB", bytes / (1024.0 * 1024.0));
+    }
+
+"""
+          if needle not in s: raise SystemExit("Could not find status() insertion point")
+          s = s.replace(needle, method + needle, 1)
+          p.write_text(s)
+          p = Path("flamecapture-src/FlameCapture/src/main/java/dev/flamelabs/flamecapture/FlameCaptureClient.java")
+          s = p.read_text()
+          needle = """                        .then(ClientCommandManager.literal("status")
+                                .executes(context -> respond(RecordingManager.status())))"""
+          repl = needle + """
+                        .then(ClientCommandManager.literal("disk")
+                                .executes(context -> respond(RecordingManager.diskStatus())))"""
+          if needle not in s: raise SystemExit("Could not find /flamecapture status command insertion point")
+          s = s.replace(needle, repl, 1)
+          p.write_text(s)
+          print("Added /flamecapture disk and a 512 MB free-space start guard.")
+          PY
+
       - name: Fix FFmpeg encoder discovery pipe handling
         shell: bash
         run: |
