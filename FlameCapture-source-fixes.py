@@ -240,14 +240,12 @@ build = root / "build.gradle"
 if build.exists():
     value = build.read_text()
     if "junit-jupiter" not in value:
-        value = value.replace('    modImplementation "net.fabricmc:fabric-api:fabric-api:\${project.fabric_api_version}"',
-                              '    modImplementation "net.fabricmc:fabric-api:fabric-api:\${project.fabric_api_version}"\n    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
-        if "junit-jupiter" not in value:
-            value = value.replace('    modImplementation "net.fabricmc:fabric-api:\${project.fabric_api_version}"',
-                                  '    modImplementation "net.fabricmc:fabric-api:\${project.fabric_api_version}"\n    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
-    if "junit-jupiter" not in value:
-        value = value.replace('    modImplementation "net.fabricmc.fabric-api:fabric-api:\${project.fabric_api_version}"',
-                              '    modImplementation "net.fabricmc.fabric-api:fabric-api:\${project.fabric_api_version}"\\n    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
+        lines = value.splitlines()
+        for index, line in enumerate(lines):
+            if "modImplementation" in line and "fabric-api" in line:
+                lines.insert(index + 1, '    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
+                break
+        value = "\n".join(lines) + "\n"
     if "useJUnitPlatform()" not in value:
         value += "\n\ntest {\n    useJUnitPlatform()\n}\n"
     build.write_text(value)
