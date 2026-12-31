@@ -14,7 +14,7 @@ FlameCapture is a client-side Fabric mod for recording Minecraft Java gameplay t
 ## Install
 
 1. Install Fabric Loader for Minecraft 1.21.11.
-2. Install a compatible Fabric API release (the mod metadata requires Fabric API 0.141.0 or newer).
+2. Install Fabric API 0.139.4+1.21.11 or newer. The current build declares compatibility with Fabric Loader 0.18.2 or newer.
 3. Download the `FlameCapture-Fabric-1.21.11.jar` artifact from the latest successful [Actions run](https://github.com/hsudais201-ops/-mod-jar/actions).
 4. Put the JAR in the Minecraft instance's `mods` folder.
 5. Install FFmpeg separately and make its executable available on PATH, or place it at `config/flamecapture/bin/ffmpeg` (Windows: `ffmpeg.exe`). You can also set an explicit path in `config/flamecapture.properties`.
@@ -52,4 +52,4 @@ This is an early recording implementation, not a fully validated creator suite.
 - Audio capture/microphone mixing, webcam overlays, replay buffer, editing tools, and cross-device performance validation are not implemented/verified in this build.
 - No claim is made that recording works on every graphics driver or platform until it has been tested in a live Minecraft client.
 
-Please report the Minecraft version, operating system, graphics hardware, and the `.ffmpeg.log` file if recording fails.
+If another mod reports that it requires Java 22 while your launcher is using Java 21 (as C2ME did in the supplied screenshot), remove that incompatible mod or install a release built for your Java/Minecraft setup; this is separate from FlameCapture. Please report the Minecraft version, operating system, graphics hardware, and the `.ffmpeg.log` file if recording fails.
