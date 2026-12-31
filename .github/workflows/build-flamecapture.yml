@@ -46,6 +46,12 @@ jobs:
             grep -n 'loom_version' "$PROJECT_DIR/gradle.properties"
           fi
           grep -RIn "fabric-loom" "$PROJECT_DIR" --include='build.gradle' --include='build.gradle.kts' --include='settings.gradle' --include='settings.gradle.kts' || true
+          echo "===== GameRendererMixin.java ====="
+          cat "$PROJECT_DIR/src/main/java/dev/flamelabs/flamecapture/mixin/GameRendererMixin.java"
+          echo "===== build.gradle ====="
+          cat "$PROJECT_DIR/build.gradle"
+          echo "===== gradle.properties ====="
+          cat "$PROJECT_DIR/gradle.properties"
 
       - name: Build Fabric mod
         shell: bash
