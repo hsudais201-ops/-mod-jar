@@ -61,3 +61,5 @@ jobs:
           path: release/FlameCapture-Fabric-1.21.11.jar
           if-no-files-found: error
           retention-days: 30
+
+# Re-triggered after confirming the source archive is present at repository root.
