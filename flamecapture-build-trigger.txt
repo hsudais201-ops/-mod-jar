@@ -1,3 +1,5 @@
 Trigger FlameCapture CI after Gradle property patch.
 
 Retry after adding compile diagnostics.
+
+Retry with Loom-managed mapping-aware Mixin AP.
