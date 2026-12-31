@@ -37,6 +37,14 @@ jobs:
         with:
           gradle-version: '9.2.1'
 
+      - name: Apply compatible Fabric Loom patch
+        shell: bash
+        run: |
+          BUILD_FILE="$(find flamecapture-src -name build.gradle -o -name build.gradle.kts | head -1)"
+          echo "Using stable Fabric Loom 1.14.10 (1.14.0 is not published in the configured plugin repository)."
+          sed -i "s/version '1.14.0'/version '1.14.10'/; s/version \"1.14.0\"/version \"1.14.10\"/" "$BUILD_FILE"
+          grep -n "fabric-loom\|loom" "$BUILD_FILE" | head -10
+
       - name: Build Fabric mod
         shell: bash
         run: |
