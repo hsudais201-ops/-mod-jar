@@ -246,6 +246,13 @@ if build.exists():
                 lines.insert(index + 1, '    testImplementation "org.junit.jupiter:junit-jupiter:5.11.4"')
                 break
         value = "\n".join(lines) + "\n"
+    if "junit-platform-launcher" not in value:
+        lines = value.splitlines()
+        for index, line in enumerate(lines):
+            if "testImplementation" in line and "junit-jupiter" in line:
+                lines.insert(index + 1, '    testRuntimeOnly "org.junit.platform:junit-platform-launcher:1.11.4"')
+                break
+        value = "\n".join(lines) + "\n"
     if "useJUnitPlatform()" not in value:
         value += "\n\ntest {\n    useJUnitPlatform()\n}\n"
     build.write_text(value)
